@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tutorial Quiz</title>
+<style>
+body{margin:0;background:#fbfcff;color:#17245c;font:17px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px}
+h1{border-bottom:4px double #d6457a;padding-bottom:8px}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:5px 0;border:1px solid #9aa4cc;border-radius:4px}
+button{background:#17245c;color:#fff;cursor:pointer}
+button.alt{background:none;color:#17245c}
+fieldset{border:0;border-bottom:1px solid #ccd2ea;padding:12px 0}
+label{display:flex;gap:10px;padding:5px}
+input[type=radio]{width:20px;height:20px;accent-color:#d6457a;flex:none}
+.right{background:#d8f3df}.wrong{background:#fde0e0}
+[hidden]{display:none}
+</style>
+</head>
+<body><main>
+<h1>Tutorial Quiz</h1>
+<p id="msg" role="status"></p>
+<section id="auth">
+  <form id="login">
+    <h2>Log in</h2>
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="password" type="password" placeholder="Password" required>
+    <button>Log in</button>
+  </form>
+  <form id="signup">
+    <h2>Naya account banao</h2>
+    <input name="name" placeholder="Student ka naam" required>
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="phone" type="tel" placeholder="Phone number" required>
+    <input name="address" placeholder="Address" required>
+    <select name="class_name" required><option value="">Class chuno</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+    <input name="password" type="password" minlength="8" placeholder="Password (8+ characters)" required>
+    <button>Sign up</button>
+  </form>
+</section>
+<section id="home" hidden>
+  <h2 id="hello"></h2>
+  <select id="subject"><option>Mixed</option><option>Physics</option><option>Chemistry</option><option>Biology</option><option>Maths</option></select>
+  <button id="start">Quiz shuru karo</button>
+  <button id="logout" class="alt">Log out</button>
+  <p id="history"></p>
+  <form id="quiz"></form>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let quizId;
+function el(tag, text, parent) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+async function api(url, data) {
+  const r = await fetch(url, data ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)} : {});
+  const j = await r.json().catch(() => ({error: "Server error"}));
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+function show(user) {
+  $("auth").hidden = true; $("home").hidden = false; $("msg").textContent = "";
+  $("hello").textContent = "Namaste, " + user.name;
+  $("history").textContent = user.history.length ? "Pichle scores: " + user.history.map(h => h.subject + " " + h.score + "/10").join(", ") : "";
+}
+for (const name of ["login", "signup"]) $(name).onsubmit = async e => {
+  e.preventDefault();
+  try { show(await api("/api/" + name, Object.fromEntries(new FormData(e.target)))); e.target.reset(); }
+  catch (err) { $("msg").textContent = err.message; scrollTo(0, 0); }
+};
+$("logout").onclick = async () => { await api("/api/logout", {}); location.reload(); };
+function draw(questions, result) {
+  const form = $("quiz"); form.replaceChildren();
+  questions.forEach((q, i) => {
+    const f = el("fieldset", "", form);
+    el("p", (i + 1) + ". " + q.question, f);
+    q.options.forEach((o, j) => {
+      const l = el("label", "", f), r = el("input", "", l);
+      r.type = "radio"; r.name = "q" + i; r.value = j;
+      el("span", o, l);
+      if (result) {
+        r.disabled = true; r.checked = result[i] === j;
+        if (j === q.answer) l.className = "right";
+        else if (result[i] === j) l.className = "wrong";
+      }
+    });
+    if (result) el("p", "Sahi answer: " + q.options[q.answer] + ". " + (q.explanation || ""), f);
+  });
+  if (!result) el("button", "Submit karo", form);
+}
+$("start").onclick = async () => {
+  $("start").disabled = true; $("msg").textContent = "AI questions bana raha hai..."; $("quiz").replaceChildren();
+  try {
+    const d = await api("/api/quiz", {subject: $("subject").value});
+    quizId = d.id; draw(d.questions); $("msg").textContent = "";
+  } catch (err) { $("msg").textContent = err.message; }
+  $("start").disabled = false;
+};
+$("quiz").onsubmit = async e => {
+  e.preventDefault();
+  const answers = [...$("quiz").querySelectorAll("fieldset")].map(f => { const c = f.querySelector(":checked"); return c ? Number(c.value) : null; });
+  try {
+    const d = await api("/api/quiz/" + quizId + "/submit", {answers});
+    show(await api("/api/me"));
+    draw(d.questions, answers);
+    $("msg").textContent = "Result: 10 mein se " + d.score + " sahi"; scrollTo(0, 0);
+  } catch (err) { $("msg").textContent = err.message; }
+};
+api("/api/me").then(show).catch(() => {});
+</script>
+</body></html>
